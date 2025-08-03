@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Outback Survivor: Island Adventure</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: Arial, sans-serif;
+        }
+        
+        #gameContainer {
+            position: relative;
+            background: #000;
+            border: 3px solid #f39c12;
+            box-shadow: 0 0 30px rgba(243, 156, 18, 0.5);
+        }
+        
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            color: white;
+            display: none;
+            border: 2px solid #f39c12;
+        }
+        
+        #gameOver h2 {
+            color: #f39c12;
+            margin-bottom: 20px;
+        }
+        
+        #restartBtn {
+            background: #f39c12;
+            color: #000;
+            border: none;
+            padding: 10px 30px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        #restartBtn:hover {
+            background: #e67e22;
+            transform: scale(1.05);
+        }
+        
+        #instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            text-align: center;
+            font-size: 14px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="ui">
+            <div>Tribe: <span id="tribeName">Brawn</span></div>
+            <div>Immunity Idols: <span id="idols">0</span></div>
+            <div>Votes: <span id="votes">0</span>/10</div>
+        </div>
+        <div id="gameOver">
+            <h2>Tribal Council!</h2>
+            <p id="gameOverText"></p>
+            <button id="restartBtn">Play Again</button>
+        </div>
+        <div id="instructions">
+            Use ARROW KEYS to move, SPACE to jump. Collect votes and immunity idols!
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Game variables
+        let gameRunning = true;
+        let camera = { x: 0, y: 0 };
+        
+        // Player object
+        const player = {
+            x: 100,
+            y: 200,
+            width: 30,
+            height: 40,
+            velocityX: 0,
+            velocityY: 0,
+            speed: 5,
+            jumpPower: 12,
+            grounded: false,
+            idols: 0,
+            votes: 0,
+            tribe: 'Brawn',
+            color: '#e74c3c'
+        };
+        
+        // Input handling
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+        
+        // Level design
+        const platforms = [
+            { x: 0, y: 350, width: 300, height: 50, type: 'ground' },
+            { x: 350, y: 350, width: 200, height: 50, type: 'ground' },
+            { x: 600, y: 350, width: 400, height: 50, type: 'ground' },
+            { x: 1050, y: 350, width: 300, height: 50, type: 'ground' },
+            { x: 1400, y: 350, width: 500, height: 50, type: 'ground' },
+            
+            { x: 200, y: 250, width: 100, height: 20, type: 'platform' },
+            { x: 400, y: 200, width: 80, height: 20, type: 'platform' },
+            { x: 650, y: 250, width: 120, height: 20, type: 'platform' },
+            { x: 850, y: 180, width: 100, height: 20, type: 'platform' },
+            { x: 1100, y: 250, width: 150, height: 20, type: 'platform' },
+            { x: 1300, y: 150, width: 100, height: 20, type: 'platform' },
+            { x: 1500, y: 250, width: 100, height: 20, type: 'platform' },
+            { x: 1700, y: 200, width: 100, height: 20, type: 'platform' }
+        ];
+        
+        // Collectibles
+        const collectibles = [
+            { x: 250, y: 220, type: 'vote', collected: false },
+            { x: 440, y: 170, type: 'idol', collected: false },
+            { x: 710, y: 220, type: 'vote', collected: false },
+            { x: 900, y: 150, type: 'vote', collected: false },
+            { x: 1175, y: 220, type: 'vote', collected: false },
+            { x: 1350, y: 120, type: 'idol', collected: false },
+            { x: 1550, y: 220, type: 'vote', collected: false },
+            { x: 1750, y: 170, type: 'vote', collected: false },
+            { x: 500, y: 320, type: 'vote', collected: false },
+            { x: 800, y: 320, type: 'vote', collected: false },
+            { x: 1200, y: 320, type: 'vote', collected: false },
+            { x: 1600, y: 320, type: 'vote', collected: false }
+        ];
+        
+        // Enemies (rival tribe members)
+        const enemies = [
+            { x: 500, y: 320, width: 30, height: 30, speed: 1, direction: 1, range: 100, tribe: 'Brains', color: '#3498db' },
+            { x: 900, y: 320, width: 30, height: 30, speed: 1.5, direction: -1, range: 150, tribe: 'Beauty', color: '#9b59b6' },
+            { x: 1400, y: 320, width: 30, height: 30, speed: 1, direction: 1, range: 120, tribe: 'Brains', color: '#3498db' }
+        ];
+        
+        // Update player
+        function updatePlayer() {
+            // Horizontal movement
+            if (keys['ArrowLeft']) {
+                player.velocityX = -player.speed;
+            } else if (keys['ArrowRight']) {
+                player.velocityX = player.speed;
+            } else {
+                player.velocityX *= 0.8;
+            }
+            
+            // Jumping
+            if (keys[' '] && player.grounded) {
+                player.velocityY = -player.jumpPower;
+                player.grounded = false;
+            }
+            
+            // Apply gravity
+            player.velocityY += 0.5;
+            
+            // Update position
+            player.x += player.velocityX;
+            player.y += player.velocityY;
+            
+            // Platform collision
+            player.grounded = false;
+            for (const platform of platforms) {
+                if (player.x < platform.x + platform.width &&
+                    player.x + player.width > platform.x &&
+                    player.y < platform.y + platform.height &&
+                    player.y + player.height > platform.y) {
+                    
+                    // Top collision
+                    if (player.velocityY > 0 && player.y < platform.y) {
+                        player.y = platform.y - player.height;
+                        player.velocityY = 0;
+                        player.grounded = true;
+                    }
+                }
+            }
+            
+            // Keep player in bounds
+            if (player.y > canvas.height) {
+                gameOver(false);
+            }
+            
+            // Camera follow
+            camera.x = player.x - canvas.width / 2;
+            camera.x = Math.max(0, Math.min(camera.x, 1900 - canvas.width));
+        }
+        
+        // Check collectible collisions
+        function checkCollectibles() {
+            for (const item of collectibles) {
+                if (!item.collected &&
+                    player.x < item.x + 20 &&
+                    player.x + player.width > item.x &&
+                    player.y < item.y + 20 &&
+                    player.y + player.height > item.y) {
+                    
+                    item.collected = true;
+                    if (item.type === 'vote') {
+                        player.votes++;
+                        document.getElementById('votes').textContent = player.votes;
+                        if (player.votes >= 10) {
+                            gameOver(true);
+                        }
+                    } else if (item.type === 'idol') {
+                        player.idols++;
+                        document.getElementById('idols').textContent = player.idols;
+                    }
+                }
+            }
+        }
+        
+        // Update enemies
+        function updateEnemies() {
+            for (const enemy of enemies) {
+                enemy.x += enemy.speed * enemy.direction;
+                
+                // Reverse direction at range limits
+                if (Math.abs(enemy.x - enemy.startX) > enemy.range) {
+                    enemy.direction *= -1;
+                }
+                
+                // Check collision with player
+                if (player.x < enemy.x + enemy.width &&
+                    player.x + player.width > enemy.x &&
+                    player.y < enemy.y + enemy.height &&
+                    player.y + player.height > enemy.y) {
+                    
+                    if (player.idols > 0) {
+                        player.idols--;
+                        document.getElementById('idols').textContent = player.idols;
+                        // Knock back player
+                        player.velocityX = (player.x < enemy.x) ? -10 : 10;
+                        player.velocityY = -5;
+                    } else {
+                        gameOver(false);
+                    }
+                }
+            }
+        }
+        
+        // Initialize enemy positions
+        enemies.forEach(enemy => {
+            enemy.startX = enemy.x;
+        });
+        
+        // Render game
+        function render() {
+            // Clear canvas
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Save context for camera transform
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+            
+            // Draw background elements
+            ctx.fillStyle = '#F4A460';
+            ctx.fillRect(800, 250, 60, 100);
+            ctx.fillStyle = '#228B22';
+            ctx.beginPath();
+            ctx.moveTo(830, 250);
+            ctx.lineTo(860, 270);
+            ctx.lineTo(800, 270);
+            ctx.fill();
+            
+            // Draw platforms
+            for (const platform of platforms) {
+                if (platform.type === 'ground') {
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+                    ctx.fillStyle = '#228B22';
+                    ctx.fillRect(platform.x, platform.y, platform.width, 10);
+                } else {
+                    ctx.fillStyle = '#654321';
+                    ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+                }
+            }
+            
+            // Draw collectibles
+            for (const item of collectibles) {
+                if (!item.collected) {
+                    if (item.type === 'vote') {
+                        ctx.fillStyle = '#FFD700';
+                        ctx.beginPath();
+                        ctx.arc(item.x + 10, item.y + 10, 10, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.fillStyle = '#000';
+                        ctx.font = '12px Arial';
+                        ctx.fillText('V', item.x + 6, item.y + 14);
+                    } else {
+                        ctx.fillStyle = '#FF6347';
+                        ctx.fillRect(item.x, item.y, 20, 20);
+                        ctx.fillStyle = '#FFD700';
+                        ctx.fillRect(item.x + 5, item.y + 5, 10, 10);
+                    }
+                }
+            }
+            
+            // Draw enemies
+            for (const enemy of enemies) {
+                ctx.fillStyle = enemy.color;
+                ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+                ctx.fillStyle = '#000';
+                ctx.fillRect(enemy.x + 5, enemy.y + 5, 5, 5);
+                ctx.fillRect(enemy.x + 20, enemy.y + 5, 5, 5);
+            }
+            
+            // Draw player
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(player.x + 5, player.y + 5, 5, 5);
+            ctx.fillRect(player.x + 20, player.y + 5, 5, 5);
+            ctx.fillRect(player.x + 10, player.y + 20, 10, 5);
+            
+            // Draw torch at end
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(1850, 300, 10, 50);
+            ctx.fillStyle = '#FF4500';
+            ctx.beginPath();
+            ctx.moveTo(1855, 300);
+            ctx.lineTo(1850, 290);
+            ctx.lineTo(1855, 285);
+            ctx.lineTo(1860, 290);
+            ctx.fill();
+            
+            ctx.restore();
+        }
+        
+        // Game over
+        function gameOver(won) {
+            gameRunning = false;
+            const gameOverDiv = document.getElementById('gameOver');
+            const gameOverText = document.getElementById('gameOverText');
+            
+            if (won) {
+                gameOverText.innerHTML = `Congratulations! You've collected enough votes to win immunity!<br>
+                                         The tribe has spoken - you're safe tonight!`;
+            } else {
+                gameOverText.innerHTML = `You've been voted out!<br>
+                                         Better luck next time, the tribe has spoken.`;
+            }
+            
+            gameOverDiv.style.display = 'block';
+        }
+        
+        // Restart game
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            player.x = 100;
+            player.y = 200;
+            player.velocityX = 0;
+            player.velocityY = 0;
+            player.idols = 0;
+            player.votes = 0;
+            
+            collectibles.forEach(item => item.collected = false);
+            
+            document.getElementById('idols').textContent = '0';
+            document.getElementById('votes').textContent = '0';
+            document.getElementById('gameOver').style.display = 'none';
+            
+            gameRunning = true;
+            gameLoop();
+        });
+        
+        // Game loop
+        function gameLoop() {
+            if (!gameRunning) return;
+            
+            updatePlayer();
+            checkCollectibles();
+            updateEnemies();
+            render();
+            
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
